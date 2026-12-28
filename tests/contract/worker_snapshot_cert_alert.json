@@ -1,0 +1,5 @@
+{
+  "type": "cert_expiring",
+  "not_after": "2026-11-14T23:59:59Z",
+  "days_left": 9
+}

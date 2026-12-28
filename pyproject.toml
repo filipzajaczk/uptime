@@ -1,0 +1,19 @@
+[project]
+name = "uptime"
+version = "0.1.0"
+description = "Monitor dostępności i zmian stron internetowych"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "backend"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+exclude = [".venv", "venv", ".git"]
+
+[tool.ruff.lint]
+# B008: typowy wzorzec FastAPI (Depends/Query w domyślnych argumentach)
+# BLE001: celowe łapanie Exception w checkerze (jeden cel nie może wywalić workera)
+ignore = ["B008", "BLE001"]

@@ -1,0 +1,13 @@
+[Unit]
+Description=Ograniczenie portu PostgreSQL do VM1 i MSS dla kontenerów
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/uptime-firewall.env
+ExecStart=/usr/local/sbin/uptime-firewall.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

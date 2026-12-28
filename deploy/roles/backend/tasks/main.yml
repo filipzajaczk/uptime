@@ -1,0 +1,122 @@
+---
+- name: Katalog aplikacji
+  ansible.builtin.file:
+    path: /srv/data/uptime
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0750"
+
+- name: Katalog zrzutów ekranu (SCREENSHOTS_DIR backendu)
+  ansible.builtin.file:
+    path: /srv/data/uptime/screenshots
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0750"
+
+- name: Kod backendu
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../backend/"
+    dest: /srv/data/uptime/backend/
+    owner: "{{ ansible_user }}"
+    mode: "0640"
+
+# Kopiujemy tylko pliki potrzebne do budowy obrazu, bez node_modules i dist z checkoutu.
+- name: Katalog panelu
+  ansible.builtin.file:
+    path: /srv/data/uptime/frontend
+    state: directory
+    owner: "{{ ansible_user }}"
+    mode: "0750"
+
+- name: Kod panelu
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../frontend/{{ item }}"
+    dest: /srv/data/uptime/frontend/
+    owner: "{{ ansible_user }}"
+    mode: "0640"
+  loop:
+    - Dockerfile
+    - .dockerignore
+    - nginx.conf.template
+    - package.json
+    - package-lock.json
+    - index.html
+    - tsconfig.json
+    - vite.config.ts
+    - public
+    - src
+
+- name: Czy .env już istnieje
+  ansible.builtin.stat:
+    path: /srv/data/uptime/.env
+  register: env_file
+
+- name: Sekret hasła jest podany, gdy .env nie istnieje
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'POSTGRES_PASSWORD') | length > 0
+    fail_msg: Ustaw POSTGRES_PASSWORD w środowisku albo w zmiennych CI. Hasło nie pochodzi z repozytorium.
+  when: not env_file.stat.exists
+
+- name: Zapisz .env z sekretu
+  ansible.builtin.template:
+    src: env.j2
+    dest: /srv/data/uptime/.env
+    owner: "{{ ansible_user }}"
+    mode: "0600"
+  vars:
+    postgres_user: "{{ lookup('env', 'POSTGRES_USER') | default('postgres', true) }}"
+    postgres_password: "{{ lookup('env', 'POSTGRES_PASSWORD') }}"
+    postgres_db: "{{ lookup('env', 'POSTGRES_DB') | default('uptime', true) }}"
+  when: not env_file.stat.exists
+  no_log: true
+
+- name: Czy .env ma już WORKER_TOKEN
+  ansible.builtin.command: grep -q '^WORKER_TOKEN=.' /srv/data/uptime/.env
+  register: worker_token_env
+  changed_when: false
+  failed_when: false
+
+- name: Sekret workerów jest podany, gdy .env go nie ma
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'WORKER_TOKEN') | length > 0
+    fail_msg: Ustaw WORKER_TOKEN w środowisku albo w zmiennych CI. Token nie pochodzi z repozytorium.
+  when: worker_token_env.rc != 0
+
+- name: Dopisz WORKER_TOKEN do .env
+  ansible.builtin.lineinfile:
+    path: /srv/data/uptime/.env
+    regexp: '^WORKER_TOKEN='
+    line: "WORKER_TOKEN={{ lookup('env', 'WORKER_TOKEN') }}"
+  when: worker_token_env.rc != 0
+  no_log: true
+
+- name: Przenieś istniejące dane bazy na ścieżkę wolumenu
+  ansible.builtin.script: migrate-pgdata.sh
+  args:
+    executable: /bin/bash
+  register: pg_move
+  changed_when: pg_move.stdout is search('CHANGED')
+
+- name: Compose produkcyjny
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: /srv/data/uptime/docker-compose.yml
+    owner: "{{ ansible_user }}"
+    mode: "0640"
+
+- name: Uruchom bazę, backend i panel
+  ansible.builtin.command: docker compose up -d --build
+  args:
+    chdir: /srv/data/uptime
+  register: compose_up
+  changed_when: compose_up.stdout is search('Started|Created|Recreated|Built')
+
+# Każde wdrożenie buduje backend i panel od nowa. Bez sprzątania na VM1 rosły stare obrazy
+# bez tagu i cache budowania. Działające kontenery i ich obrazy zostają.
+- name: Usuń stare obrazy i cache budowania
+  ansible.builtin.shell: docker image prune -f && docker builder prune -af
+  changed_when: false

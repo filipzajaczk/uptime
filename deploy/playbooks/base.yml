@@ -1,0 +1,6 @@
+---
+- name: Rola bazowa na VM1–VM3
+  hosts: all
+  become: true
+  roles:
+    - base

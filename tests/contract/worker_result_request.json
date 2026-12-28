@@ -1,0 +1,11 @@
+{
+  "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+  "checked_at": "2026-11-05T12:00:03+00:00",
+  "target": "https://example.com",
+  "ok": false,
+  "status_code": 503,
+  "response_time_ms": 412.7,
+  "error_type": "http_5xx",
+  "error_message": "Service Unavailable",
+  "confirmed": true
+}

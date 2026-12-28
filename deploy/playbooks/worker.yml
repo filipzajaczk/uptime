@@ -1,0 +1,63 @@
+---
+# Z VM3: sprawdzenie strony testowej na VM2 i jeden zrzut Playwright (WebP, moduł screenshots.capture).
+- name: Sprawdzenie i zrzut z VM3
+  hosts: worker
+  vars:
+    shot_dir: /srv/data/screenshots
+    simulator_url: http://192.168.1.32/
+  tasks:
+    - name: Strona testowa VM2 odpowiada z VM3
+      ansible.builtin.uri:
+        url: "{{ simulator_url }}"
+        status_code: 200
+      register: remote_sim
+      retries: 6
+      delay: 3
+      until: remote_sim.status == 200
+
+    - name: Wgraj moduł zrzutów
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../screenshots/"
+        dest: "{{ shot_dir }}/"
+        owner: "{{ ansible_user }}"
+        mode: "0640"
+
+    - name: Zbuduj obraz Playwright
+      ansible.builtin.command: docker build -t uptime-screenshots .
+      args:
+        chdir: "{{ shot_dir }}"
+      become: false
+
+    # Kontener działa jako pwuser, a nie root, więc katalog na zrzuty musi należeć do jego UID.
+    - name: UID użytkownika kontenera
+      ansible.builtin.command: docker run --rm --entrypoint id uptime-screenshots -u
+      register: container_uid
+      changed_when: false
+      become: false
+
+    - name: Katalog zrzutów
+      ansible.builtin.file:
+        path: "{{ shot_dir }}/output"
+        state: directory
+        owner: "{{ container_uid.stdout }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      become: true
+
+    - name: Zrób zrzut strony testowej
+      ansible.builtin.command: >-
+        docker run --rm --network host
+        -v {{ shot_dir }}/output:/data/screenshots
+        uptime-screenshots
+        python -m screenshots.capture {{ simulator_url }} --output-dir /data/screenshots
+      register: shot_run
+      become: false
+
+    # Moduł wypisuje wynik jako JSON; nazwa pliku zawiera znacznik czasu, więc nie jest stała.
+    # Bezstratny WebP prostej strony testowej ma ok. 700 B, więc próg tylko odsiewa pusty plik.
+    - name: Zrzut zapisany
+      ansible.builtin.assert:
+        that:
+          - (shot_run.stdout | from_json).ok
+          - (shot_run.stdout | from_json).size_bytes > 100
+        success_msg: "{{ (shot_run.stdout | from_json).path | basename }}"

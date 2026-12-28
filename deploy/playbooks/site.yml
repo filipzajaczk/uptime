@@ -1,0 +1,83 @@
+---
+- name: Przygotowanie VM1–VM3
+  import_playbook: base.yml
+
+- name: Backend i PostgreSQL na VM1
+  import_playbook: backend.yml
+
+- name: Symulator awarii na VM2
+  import_playbook: simulator.yml
+
+- name: Worker sprawdzeń na VM3
+  import_playbook: checker.yml
+
+- name: Worker zrzutów na VM3
+  import_playbook: screenshots.yml
+
+- name: Sprawdzenie z sieci wewnętrznej
+  hosts: worker
+  gather_facts: false
+  tasks:
+    - name: API odpowiada z VM3
+      ansible.builtin.uri:
+        url: http://192.168.1.31:8000/health
+        status_code: 200
+      register: health
+      retries: 10
+      delay: 3
+      until: health.status == 200
+
+    - name: Panel odpowiada z VM3
+      ansible.builtin.uri:
+        url: http://192.168.1.31:8080/
+        status_code: 200
+      register: panel
+      retries: 10
+      delay: 3
+      until: panel.status == 200
+
+    - name: Panel przekazuje /api do backendu
+      ansible.builtin.uri:
+        url: http://192.168.1.31:8080/api/v1/incidents?limit=1
+        status_code: 200
+
+    # Workery używają tylko API, więc baza nie przyjmuje połączeń z VM3.
+    - name: VM3 nie łączy się z bazą
+      ansible.builtin.command: timeout 3 bash -c 'echo >/dev/tcp/192.168.1.31/5432'
+      register: db_from_vm3
+      changed_when: false
+      failed_when: db_from_vm3.rc == 0
+
+# Panel po wdrożeniu od razu pokazuje cele z symulatora na VM2 (simulator/targets.demo.json).
+# Istniejące cele są pomijane. Wyłączenie: -e demo_targets=false.
+- name: Cele demo symulatora w backendzie
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Zarejestruj cele demo
+      ansible.builtin.command: >-
+        python3 {{ playbook_dir }}/../../simulator/simctl.py --sim http://192.168.1.32
+        register --api http://192.168.1.31:8000 --demo --interval 15
+      register: demo_register
+      changed_when: demo_register.stdout is search('dodano')
+      when: demo_targets | default(true) | bool
+
+    # Trzy cele HTTPS z kontrolą certyfikatu: ważny (443), wygasający (8444) i wygasły (8445).
+    - name: Zarejestruj cele HTTPS z certyfikatami symulatora
+      ansible.builtin.command: >-
+        python3 {{ playbook_dir }}/../../simulator/simctl.py --sim http://192.168.1.32
+        register --api http://192.168.1.31:8000 --certs --interval 60
+      register: cert_register
+      changed_when: cert_register.stdout is search('dodano')
+      when: demo_targets | default(true) | bool
+
+- name: Port bazy jest zamknięty dla VM2
+  hosts: test
+  gather_facts: false
+  tasks:
+    - name: VM2 nie łączy się z bazą
+      ansible.builtin.command: timeout 3 bash -c 'echo >/dev/tcp/192.168.1.31/5432'
+      register: db_from_vm2
+      changed_when: false
+      failed_when: db_from_vm2.rc == 0

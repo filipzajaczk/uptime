@@ -1,0 +1,153 @@
+---
+# Worker sprawdzeń na VM3. Token i webhook powstają poza repozytorium i zostają w .env na maszynie.
+- name: Uruchom worker sprawdzeń na VM3
+  hosts: worker
+  vars:
+    checker_dir: /srv/data/checker
+    # CA symulatora na VM2 (simulator.yml, sim_ca_dir).
+    simulator_ca_file: /opt/simulator-ca/ca.pem
+  tasks:
+    - name: Katalog workera
+      ansible.builtin.file:
+        path: "{{ checker_dir }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      become: true
+
+    - name: Wgraj moduł checker
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../checker/"
+        dest: "{{ checker_dir }}/"
+        owner: "{{ ansible_user }}"
+        mode: "0640"
+
+    - name: Czy .env już istnieje
+      ansible.builtin.stat:
+        path: "{{ checker_dir }}/.env"
+      register: env_file
+
+    - name: Token jest podany, gdy .env nie istnieje
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'WORKER_TOKEN') | length > 0
+        fail_msg: Ustaw WORKER_TOKEN w środowisku, ten sam co w .env backendu na VM1.
+      when: not env_file.stat.exists
+
+    - name: Zapisz .env z tokenem
+      ansible.builtin.copy:
+        content: "WORKER_TOKEN={{ lookup('env', 'WORKER_TOKEN') }}\n"
+        dest: "{{ checker_dir }}/.env"
+        owner: "{{ ansible_user }}"
+        mode: "0600"
+      when: not env_file.stat.exists
+      no_log: true
+
+    - name: Dopisz webhook Slacka do .env
+      ansible.builtin.lineinfile:
+        path: "{{ checker_dir }}/.env"
+        regexp: '^SLACK_WEBHOOK_URL='
+        line: "SLACK_WEBHOOK_URL={{ lookup('env', 'SLACK_WEBHOOK_URL') }}"
+      when: lookup('env', 'SLACK_WEBHOOK_URL') | length > 0
+      no_log: true
+
+    - name: Dopisz webhook Discorda do .env
+      ansible.builtin.lineinfile:
+        path: "{{ checker_dir }}/.env"
+        regexp: '^DISCORD_WEBHOOK_URL='
+        line: "DISCORD_WEBHOOK_URL={{ lookup('env', 'DISCORD_WEBHOOK_URL') }}"
+      when: lookup('env', 'DISCORD_WEBHOOK_URL') | length > 0
+      no_log: true
+
+    # CA symulatora: cele HTTPS na VM2 mają certyfikaty z własnego CA symulatora. Bierzemy
+    # je z VM2 przez SSH, a nie po HTTP z /ca.pem, żeby nikt w sieci nie podmienił zaufanego CA.
+    # To tylko publiczny certyfikat CA, klucz zostaje na VM2.
+    - name: Katalog dodatkowych zaufanych CA
+      ansible.builtin.file:
+        path: "{{ checker_dir }}/ca"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0755"
+
+    - name: Czy na VM2 jest CA symulatora
+      ansible.builtin.stat:
+        path: "{{ simulator_ca_file }}"
+      delegate_to: "{{ groups['test'][0] }}"
+      become: true
+      register: simulator_ca
+
+    - name: Pobierz CA symulatora z VM2
+      ansible.builtin.slurp:
+        src: "{{ simulator_ca_file }}"
+      delegate_to: "{{ groups['test'][0] }}"
+      become: true
+      register: simulator_ca_pem
+      when: simulator_ca.stat.exists
+
+    - name: Zapisz CA symulatora na VM3
+      ansible.builtin.copy:
+        content: "{{ simulator_ca_pem.content | b64decode }}"
+        dest: "{{ checker_dir }}/ca/simulator-ca.pem"
+        owner: "{{ ansible_user }}"
+        mode: "0644"
+      register: ca_copy
+      when: simulator_ca.stat.exists
+
+    - name: Worker ufa CA symulatora
+      ansible.builtin.lineinfile:
+        path: "{{ checker_dir }}/.env"
+        regexp: '^WORKER_CA_FILE='
+        line: "WORKER_CA_FILE=/app/ca/simulator-ca.pem"
+        state: "{{ 'present' if simulator_ca.stat.exists else 'absent' }}"
+
+    - name: Bez CA symulatora jego cele HTTPS mają błąd tls
+      ansible.builtin.debug:
+        msg: >-
+          Na VM2 nie ma {{ simulator_ca_file }} (symulator bez HTTPS). Worker działa bez
+          dodatkowego CA; po wdrożeniu symulatora uruchom ten playbook ponownie.
+      when: not simulator_ca.stat.exists
+
+    - name: Restarty workera przed wdrożeniem
+      ansible.builtin.command: >-
+        docker inspect --format {% raw %}'{{ .RestartCount }}'{% endraw %} uptime-checker
+      register: restarts_before
+      changed_when: false
+      failed_when: false
+      become: false
+
+    # Nowe CA przy tej samej ścieżce nie zmienia konfiguracji kontenera, a worker wczytuje CA
+    # przy starcie, więc wtedy kontener tworzymy od nowa.
+    - name: Zbuduj i uruchom worker
+      ansible.builtin.command: >-
+        docker compose up -d --build{{ ' --force-recreate' if ca_copy is changed else '' }}
+      args:
+        chdir: "{{ checker_dir }}"
+      register: compose_up
+      changed_when: compose_up.stdout is search('Started|Created|Recreated|Built')
+      become: false
+
+    - name: Czas na ewentualny błąd przy starcie
+      ansible.builtin.wait_for:
+        timeout: 10
+
+    # Sam `docker compose up` kończy się sukcesem także wtedy, gdy kontener od razu pada.
+    - name: Worker działa po starcie
+      ansible.builtin.command: >-
+        docker inspect --format {% raw %}'{{ .State.Status }} {{ .RestartCount }}'{% endraw %} uptime-checker
+      register: worker_state
+      changed_when: false
+      failed_when: >-
+        worker_state.rc != 0
+        or worker_state.stdout.split()[0] != 'running'
+        or (worker_state.stdout.split()[1] | int) > (restarts_before.stdout | default('0', true) | int)
+      become: false
+
+    # VM3 ma 6,8 GB na Dockera, a sam obraz zrzutów zajmuje 3,8 GB. Stary obraz bez tagu
+    # i cache budowania zapełniały dysk po jednym, dwóch wdrożeniach.
+    # Usuwamy tylko obrazy bez tagu i cache, działające kontenery i ich obrazy zostają.
+    - name: Usuń stare obrazy i cache budowania
+      ansible.builtin.shell: docker image prune -f && docker builder prune -af
+      changed_when: false
+      become: false

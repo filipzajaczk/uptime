@@ -1,0 +1,2 @@
+# Lokalne CA symulatora (SIMULATOR_CA_DIR=simulator/ca): klucz CA nigdy w repozytorium.
+ca/

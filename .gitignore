@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+.npm/
+.next/
+.vite/
+
+# Sekrety i konfiguracja lokalna (NIGDY nie commitujemy)
+.env
+.env.*
+!.env.example
+# Bez sekretów: włącza dane przykładowe w `npm run dev`.
+!frontend/.env.mock
+*.pem
+*.key
+
+# Dane lokalne i wygenerowane
+*.sqlite3
+*.db
+/data/
+/screenshots_output/
+*.log
+
+# Playwright
+playwright-report/
+test-results/
+
+# Ansible
+*.retry
+
+# IDE i system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Klucze publiczne maszyn wdrożeniowych
+/deploy/roles/base/files/keys/

@@ -1,0 +1,15 @@
+{
+  "check_budget_per_minute": 60,
+  "optimizer_enabled": false,
+  "check_intervals": {
+    "ssl": 21600,
+    "headers": 3600,
+    "content": 1800,
+    "dns": 3600,
+    "whois": 43200,
+    "screenshot": 3600
+  },
+  "screenshot_diff_threshold": 5.0,
+  "cert_warning_days": 14,
+  "updated_at": "2026-11-05T12:00:00Z"
+}

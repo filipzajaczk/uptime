@@ -1,0 +1,7 @@
+# Lokalne środowiska i pliki nie trafiają do obrazu (playbook worker.yml kopiuje cały katalog).
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+screenshots_output/

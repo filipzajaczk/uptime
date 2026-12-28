@@ -1,0 +1,96 @@
+---
+# Worker zrzutów ekranu na VM3. Token jest ten sam co workera sprawdzeń i zostaje w .env na maszynie.
+- name: Uruchom worker zrzutów na VM3
+  hosts: worker
+  vars:
+    # Osobny podkatalog: w /srv/data/screenshots mogą być pliki innego właściciela.
+    shot_dir: /srv/data/screenshots/worker
+    checker_env: /srv/data/checker/.env
+  tasks:
+    - name: Katalog workera zrzutów
+      ansible.builtin.file:
+        path: "{{ shot_dir }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      become: true
+
+    - name: Wgraj moduł zrzutów
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../screenshots/"
+        dest: "{{ shot_dir }}/"
+        owner: "{{ ansible_user }}"
+        mode: "0640"
+
+    - name: Czy .env już istnieje
+      ansible.builtin.stat:
+        path: "{{ shot_dir }}/.env"
+      register: env_file
+
+    # Ten sam token co worker sprawdzeń: bierzemy go ze zmiennej albo z .env workera sprawdzeń.
+    - name: Token workera sprawdzeń
+      ansible.builtin.command: grep -m1 '^WORKER_TOKEN=.' {{ checker_env }}
+      register: checker_token
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: not env_file.stat.exists and lookup('env', 'WORKER_TOKEN') | length == 0
+
+    - name: Token jest podany, gdy .env nie istnieje
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'WORKER_TOKEN') | length > 0 or (checker_token.rc | default(1)) == 0
+        fail_msg: Ustaw WORKER_TOKEN w środowisku, ten sam co w .env backendu na VM1.
+      when: not env_file.stat.exists
+
+    - name: Zapisz .env z tokenem
+      ansible.builtin.copy:
+        content: >-
+          {{ ('WORKER_TOKEN=' ~ lookup('env', 'WORKER_TOKEN'))
+          if lookup('env', 'WORKER_TOKEN') | length > 0 else checker_token.stdout }}
+        dest: "{{ shot_dir }}/.env"
+        owner: "{{ ansible_user }}"
+        mode: "0600"
+      when: not env_file.stat.exists
+      no_log: true
+
+    - name: Restarty workera przed wdrożeniem
+      ansible.builtin.command: >-
+        docker inspect --format {% raw %}'{{ .RestartCount }}'{% endraw %} uptime-screenshots
+      register: restarts_before
+      changed_when: false
+      failed_when: false
+      become: false
+
+    - name: Zbuduj i uruchom worker zrzutów
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: "{{ shot_dir }}"
+      register: compose_up
+      changed_when: compose_up.stdout is search('Started|Created|Recreated|Built')
+      become: false
+
+    - name: Czas na ewentualny błąd przy starcie
+      ansible.builtin.wait_for:
+        timeout: 10
+
+    # Sam `docker compose up` kończy się sukcesem także wtedy, gdy kontener od razu pada.
+    - name: Worker zrzutów działa po starcie
+      ansible.builtin.command: >-
+        docker inspect --format {% raw %}'{{ .State.Status }} {{ .RestartCount }}'{% endraw %} uptime-screenshots
+      register: worker_state
+      changed_when: false
+      failed_when: >-
+        worker_state.rc != 0
+        or worker_state.stdout.split()[0] != 'running'
+        or (worker_state.stdout.split()[1] | int) > (restarts_before.stdout | default('0', true) | int)
+      become: false
+
+    # VM3 ma 6,8 GB na Dockera, a sam obraz zrzutów zajmuje 3,8 GB. Stary obraz bez tagu
+    # i cache budowania zapełniały dysk po jednym, dwóch wdrożeniach.
+    # Usuwamy tylko obrazy bez tagu i cache, działające kontenery i ich obrazy zostają.
+    - name: Usuń stare obrazy i cache budowania
+      ansible.builtin.shell: docker image prune -f && docker builder prune -af
+      changed_when: false
+      become: false

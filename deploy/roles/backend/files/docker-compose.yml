@@ -1,0 +1,61 @@
+# Produkcja na VM1. Bez --reload i bez montowania kodu ze źródła.
+# Wolumen bazy leży na scsi1 (/srv/data).
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: uptime-db
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-uptime}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ustaw POSTGRES_PASSWORD w pliku .env}
+    ports:
+      - "192.168.1.31:5432:5432"
+    volumes:
+      - /srv/data/uptime/pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-uptime}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: uptime-backend
+    restart: unless-stopped
+    mem_limit: 768m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ustaw POSTGRES_PASSWORD w pliku .env}
+      POSTGRES_DB: ${POSTGRES_DB:-uptime}
+      WORKER_TOKEN: ${WORKER_TOKEN:?ustaw WORKER_TOKEN w pliku .env}
+    # Zrzuty ekranu na dysku VM1, żeby przetrwały przebudowę kontenera.
+    volumes:
+      - /srv/data/uptime/screenshots:/srv/data/uptime/screenshots
+    ports:
+      - "192.168.1.31:8000:8000"
+
+  # Panel: nginx serwuje pliki i przekazuje /api do backendu w sieci compose.
+  # Port tylko w sieci wewnętrznej, z zewnątrz przez tunel SSH (deploy/README.md).
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: uptime-frontend
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "192.168.1.31:8080:80"

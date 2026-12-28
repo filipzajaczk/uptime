@@ -1,0 +1,119 @@
+---
+- name: Dysk scsi1 jest zamontowany w /srv/data
+  ansible.builtin.script: ensure-data-disk.sh
+  args:
+    executable: /bin/bash
+  when: has_scsi1 | bool
+  register: data_disk
+  changed_when: data_disk.stdout is search('CHANGED')
+
+- name: /mnt/scsi1 wskazuje na /srv/data
+  ansible.builtin.file:
+    src: /srv/data
+    dest: /mnt/scsi1
+    state: link
+  when: has_scsi1 | bool
+
+- name: Katalog zrzutów na dysku danych
+  ansible.builtin.file:
+    path: /srv/data/screenshots
+    state: directory
+    mode: "1777"
+  when: has_scsi1 | bool
+
+- name: Obrazy Dockera na scsi1
+  ansible.builtin.script: move-containerd.sh
+  args:
+    executable: /bin/bash
+  when: has_scsi1 | bool
+  register: containerd_move
+  changed_when: containerd_move.stdout is search('CHANGED')
+
+- name: Konta obecne w systemie
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Klucze publiczne administratorów
+  ansible.builtin.authorized_key:
+    user: "{{ item }}"
+    key: "{{ lookup('file', role_path + '/files/keys/' + item + '.pub') }}"
+    state: present
+  loop: "{{ admin_accounts }}"
+  when: item in getent_passwd
+
+- name: Klucz publiczny maszyny sterującej (opcjonalny)
+  ansible.builtin.authorized_key:
+    user: "{{ ansible_user }}"
+    key: "{{ lookup('file', role_path + '/files/keys/deploy.pub') }}"
+    state: present
+  when: (role_path + '/files/keys/deploy.pub') is file
+
+- name: Skrypt firewalla
+  ansible.builtin.copy:
+    src: uptime-firewall.sh
+    dest: /usr/local/sbin/uptime-firewall.sh
+    mode: "0755"
+  register: firewall_script
+
+- name: Jednostka firewalla
+  ansible.builtin.copy:
+    src: uptime-firewall.service
+    dest: /etc/systemd/system/uptime-firewall.service
+    mode: "0644"
+
+- name: Adres bazy dla reguły firewalla
+  ansible.builtin.copy:
+    dest: /etc/uptime-firewall.env
+    mode: "0644"
+    # Komentarz jest zawsze, bo Ansible odrzuca pustą treść, a VM2 i VM3 nie mają db_bind_ip.
+    content: |
+      # Adres, na którym VM1 wystawia port bazy. Bez adresu reguła jest wyłączona.
+      {% if db_bind_ip is defined %}DB_BIND_IP={{ db_bind_ip }}{% endif %}
+  register: firewall_env
+
+# Usługa jest typu oneshot: nowa wersja skryptu albo adresu działa dopiero po ponownym uruchomieniu.
+- name: Firewall po starcie Dockera
+  ansible.builtin.systemd:
+    name: uptime-firewall
+    enabled: true
+    state: "{{ 'restarted' if (firewall_script is changed or firewall_env is changed) else 'started' }}"
+    daemon_reload: true
+
+# Bez NTP zegary VM się rozjeżdżają: panel pokazuje zły wiek sprawdzeń, a znaczniki awarii,
+# migawek i alertów są przesunięte. Dlatego włączamy systemd-timesyncd.
+- name: Pakiet synchronizacji czasu
+  ansible.builtin.apt:
+    name: systemd-timesyncd
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Katalog konfiguracji synchronizacji czasu
+  ansible.builtin.file:
+    path: /etc/systemd/timesyncd.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Serwery czasu (urzędowy czas GUM, zapasowo pula Debiana)
+  ansible.builtin.copy:
+    dest: /etc/systemd/timesyncd.conf.d/uptime.conf
+    mode: "0644"
+    content: |
+      [Time]
+      NTP=tempus1.gum.gov.pl tempus2.gum.gov.pl
+      FallbackNTP=0.debian.pool.ntp.org 1.debian.pool.ntp.org
+  register: timesyncd_conf
+
+- name: Synchronizacja czasu działa
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: true
+    state: "{{ 'restarted' if timesyncd_conf is changed else 'started' }}"
+
+- name: Zegar zsynchronizowany z NTP
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: ntp_synced
+  changed_when: false
+  retries: 10
+  delay: 3
+  until: ntp_synced.stdout == "yes"

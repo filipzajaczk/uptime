@@ -1,0 +1,28 @@
+# Worker zrzutów ekranu na VM3 (192.168.1.33). Uruchomienie z katalogu screenshots/:
+#   docker compose up -d --build
+# WORKER_TOKEN (ten sam co w .env backendu i workera sprawdzeń) ustawiamy w pliku .env obok
+# tego pliku. Playbook deploy/playbooks/screenshots.yml robi to przy wdrożeniu.
+
+services:
+  screenshots:
+    build: .
+    image: uptime-screenshots
+    container_name: uptime-screenshots
+    restart: unless-stopped
+    # Proces init zbiera zakończone procesy potomne Chromium.
+    init: true
+    # VM3 ma 2 GB RAM współdzielone z workerem sprawdzeń (256 MB); jedna przeglądarka
+    # i zrzuty po kolei, po jednym zadaniu naraz.
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      WORKER_API_URL: ${WORKER_API_URL:-http://192.168.1.31:8000}
+      WORKER_TOKEN: ${WORKER_TOKEN:?ustaw WORKER_TOKEN w pliku .env}
+      SCREENSHOT_POLL_SECONDS: ${SCREENSHOT_POLL_SECONDS:-30}
+      SCREENSHOT_FULL_PAGE: ${SCREENSHOT_FULL_PAGE:-0}
+      SCREENSHOT_TIMEOUT_SECONDS: ${SCREENSHOT_TIMEOUT_SECONDS:-30}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

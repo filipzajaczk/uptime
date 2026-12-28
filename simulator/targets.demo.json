@@ -1,0 +1,10 @@
+{
+  "demo-ok": {"mode": "200"},
+  "demo-500": {"mode": "500"},
+  "demo-slow": {"mode": "delay", "delay": 3},
+  "demo-drop": {"mode": "drop"},
+  "demo-flap": {"mode": "200"},
+  "demo-window": {"mode": "200"},
+  "demo-tresc": {"mode": "200", "content": "normal"},
+  "demo-naglowki": {"mode": "200", "headers": "secure"}
+}

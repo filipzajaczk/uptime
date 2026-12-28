@@ -1,0 +1,6 @@
+---
+- name: Backend i PostgreSQL na VM1
+  hosts: app
+  become: true
+  roles:
+    - backend

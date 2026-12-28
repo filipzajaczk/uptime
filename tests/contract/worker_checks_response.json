@@ -1,0 +1,18 @@
+[
+  {
+    "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+    "kind": "dns",
+    "url": "https://example.com",
+    "host": "example.com",
+    "claimed_until": "2026-11-05T12:02:00Z",
+    "previous_screenshot_id": null
+  },
+  {
+    "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+    "kind": "screenshot",
+    "url": "https://example.com",
+    "host": "example.com",
+    "claimed_until": "2026-11-05T12:05:00Z",
+    "previous_screenshot_id": "c9a1c2d4-1111-4222-8333-444455556666"
+  }
+]

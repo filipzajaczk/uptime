@@ -1,0 +1,6 @@
+-r checker/requirements.txt
+-r optimizer/requirements.txt
+-r backend/requirements.txt
+-r screenshots/requirements.txt
+pytest>=8
+ruff>=0.8

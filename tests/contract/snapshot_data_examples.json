@@ -1,0 +1,72 @@
+{
+  "ssl": {
+    "issuer": "CN=R11, O=Let's Encrypt, C=US",
+    "subject": "CN=example.com",
+    "serial": "04a1b2c3d4e5f60718293a4b5c6d7e8f",
+    "not_before": "2026-09-01T00:00:00Z",
+    "not_after": "2026-11-30T23:59:59Z",
+    "san": [
+      "example.com",
+      "www.example.com"
+    ],
+    "trusted": true,
+    "verify_error": null
+  },
+  "headers": {
+    "status_code": 200,
+    "headers": {
+      "strict-transport-security": "max-age=31536000",
+      "content-security-policy": null,
+      "x-frame-options": "DENY",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "same-origin",
+      "server": "nginx"
+    },
+    "missing": [
+      "content-security-policy"
+    ]
+  },
+  "content": {
+    "status_code": 200,
+    "length": 1256,
+    "text": "Urząd demo Strona testowa projektu Uptime ...",
+    "truncated": false
+  },
+  "dns": {
+    "domain": "example.com",
+    "records": {
+      "A": [
+        "93.184.215.14"
+      ],
+      "AAAA": [],
+      "CNAME": [],
+      "MX": [
+        "10 mail.example.com"
+      ],
+      "NS": [
+        "a.iana-servers.net",
+        "c.iana-servers.net"
+      ],
+      "TXT": [
+        "v=spf1 -all"
+      ]
+    }
+  },
+  "whois": {
+    "domain": "example.com",
+    "registrar": "RESERVED-Internet Assigned Numbers Authority",
+    "creation_date": "1995-08-14T04:00:00Z",
+    "expiration_date": "2027-08-13T04:00:00Z",
+    "name_servers": [
+      "a.iana-servers.net",
+      "b.iana-servers.net"
+    ]
+  },
+  "screenshot": {
+    "width": 1280,
+    "height": 800,
+    "diff_percent": 12.4,
+    "image_url": "/api/v1/screenshots/d7a1c2d4-1111-4222-8333-444455556666.webp",
+    "diff_url": "/api/v1/screenshots/d7a1c2d4-1111-4222-8333-444455556666/diff.webp"
+  }
+}

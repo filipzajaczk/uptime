@@ -1,0 +1,17 @@
+{
+  "id": "e5a1c2d4-1111-4222-8333-444455556666",
+  "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+  "kind": "dns",
+  "changed": true,
+  "changes": [
+    "NS: a.iana-servers.net, b.iana-servers.net → a.iana-servers.net, c.iana-servers.net"
+  ],
+  "next_at": "2026-11-05T13:00:03Z",
+  "alert": {
+    "type": "change",
+    "kind": "dns",
+    "changes": [
+      "NS: a.iana-servers.net, b.iana-servers.net → a.iana-servers.net, c.iana-servers.net"
+    ]
+  }
+}

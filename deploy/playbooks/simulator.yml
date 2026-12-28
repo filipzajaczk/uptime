@@ -1,0 +1,130 @@
+---
+# Symulator awarii na VM2. W sieci wewnętrznej widać go na porcie 80 (HTTP) oraz po HTTPS na 443
+# (certyfikat ważny), 8444 (wygasający) i 8445 (wygasły), zgodnie z ruchem VM3 → VM2.
+# VM2 ma 1 vCPU, 1 GB RAM i tylko dysk systemowy: jeden lekki kontener. Na dysku jest tylko
+# CA symulatora (kilka kB), żeby restart nie zmieniał CA zaufanego przez checker.
+- name: Uruchom symulator na VM2
+  hosts: test
+  vars:
+    sim_dir: /opt/simulator
+    # Poza sim_dir: nie trafia do kontekstu docker build i nie nadpisuje go kopia kodu.
+    sim_ca_dir: /opt/simulator-ca
+  tasks:
+    - name: Docker startuje razem z systemem
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+      become: true
+
+    - name: Katalog symulatora
+      ansible.builtin.file:
+        path: "{{ sim_dir }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      become: true
+
+    # CA powstaje przy pierwszym starcie kontenera i zostaje między wdrożeniami. Klucz CA
+    # nigdy nie opuszcza VM2. Kontener działa jako nobody (65534), więc to on jest właścicielem.
+    - name: Katalog CA symulatora
+      ansible.builtin.file:
+        path: "{{ sim_ca_dir }}"
+        state: directory
+        owner: "65534"
+        group: "65534"
+        mode: "0700"
+      become: true
+
+    - name: Wgraj kod symulatora
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../simulator/"
+        dest: "{{ sim_dir }}/"
+        owner: "{{ ansible_user }}"
+        mode: "0640"
+
+    # Token admina jest opcjonalny. Pochodzi ze zmiennej SIMULATOR_ADMIN_TOKEN (CI lub środowisko),
+    # nigdy z repozytorium. Podany token nadpisuje .env, gdy się różni. Bez tokenu istniejący
+    # plik zostaje bez zmian, a gdy go nie ma, powstaje pusty (symulator bez tokenu).
+    - name: Zapisz token do .env
+      ansible.builtin.copy:
+        dest: "{{ sim_dir }}/.env"
+        owner: "{{ ansible_user }}"
+        mode: "0600"
+        content: "SIMULATOR_ADMIN_TOKEN={{ lookup('env', 'SIMULATOR_ADMIN_TOKEN') }}\n"
+      when: lookup('env', 'SIMULATOR_ADMIN_TOKEN') | length > 0
+      no_log: true
+
+    - name: Pusty .env, gdy tokenu nie podano i pliku nie ma
+      ansible.builtin.copy:
+        dest: "{{ sim_dir }}/.env"
+        owner: "{{ ansible_user }}"
+        mode: "0600"
+        content: ""
+        force: false
+      when: lookup('env', 'SIMULATOR_ADMIN_TOKEN') | length == 0
+
+    - name: Zbuduj obraz symulatora
+      ansible.builtin.command: docker build -t uptime-simulator .
+      args:
+        chdir: "{{ sim_dir }}"
+      become: false
+
+    # Kontener jest tworzony od nowa przy każdym wdrożeniu, więc zmiana kodu albo tokenu działa
+    # od razu. Sam `docker restart` nie wystarczyłby, bo --env-file jest czytany tylko przy run.
+    - name: Zatrzymaj poprzedni kontener
+      ansible.builtin.command: docker rm -f uptime-simulator
+      become: false
+      failed_when: false
+      changed_when: false
+
+    # Limity chronią VM2. Logi mają limit, bo tryb drop zostawia w logu traceback.
+    # --read-only: stan celów jest tylko w pamięci, zapisywalny jest tylko wolumen z CA.
+    - name: Uruchom symulator
+      ansible.builtin.command: >-
+        docker run -d --name uptime-simulator --restart unless-stopped
+        -p 80:8000
+        -p 443:8443 -p 8444:8444 -p 8445:8445
+        --cpus 1 --memory 256m
+        --log-opt max-size=5m --log-opt max-file=1
+        --read-only --tmpfs /tmp
+        -v {{ sim_ca_dir }}:/ca
+        --env-file {{ sim_dir }}/.env
+        -e SIMULATOR_MODE=200
+        -e SIMULATOR_TARGETS_FILE=/app/targets.demo.json
+        -e SIMULATOR_CA_DIR=/ca
+        uptime-simulator
+      become: false
+
+    - name: Usuń stare obrazy bez tagu (dysk 10 GB)
+      ansible.builtin.command: docker image prune -f
+      become: false
+      changed_when: false
+
+    - name: Symulator odpowiada lokalnie
+      ansible.builtin.uri:
+        url: http://127.0.0.1/health
+        status_code: 200
+      register: sim
+      retries: 6
+      delay: 3
+      until: sim.status == 200
+
+    - name: Cel demo odpowiada
+      ansible.builtin.uri:
+        url: http://127.0.0.1/t/demo-ok
+        status_code: 200
+
+    - name: Certyfikat CA do pobrania
+      ansible.builtin.uri:
+        url: http://127.0.0.1/ca.pem
+        status_code: 200
+
+    # Certyfikat jest z CA symulatora, którego VM2 nie zna, stąd bez weryfikacji.
+    - name: Symulator odpowiada po HTTPS
+      ansible.builtin.uri:
+        url: "https://127.0.0.1:{{ item }}/health"
+        status_code: 200
+        validate_certs: false
+      loop: [443, 8444, 8445]

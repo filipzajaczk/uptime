@@ -1,0 +1,24 @@
+{
+  "run_at": "2026-11-05T12:00:00Z",
+  "method": "solver",
+  "applied": true,
+  "budget_per_minute": 5,
+  "budget_used": 5.0,
+  "objective": 135.0,
+  "assignments": [
+    {
+      "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+      "target_name": "Example",
+      "weight": 5,
+      "interval_seconds": 15,
+      "previous_interval_seconds": 60
+    },
+    {
+      "target_id": "7a1b2c3d-4e5f-4061-8728-394a5b6c7d8e",
+      "target_name": "Strona drugorzędna",
+      "weight": 1,
+      "interval_seconds": 60,
+      "previous_interval_seconds": 60
+    }
+  ]
+}

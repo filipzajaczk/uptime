@@ -1,0 +1,36 @@
+[
+  {
+    "id": "e5a1c2d4-1111-4222-8333-444455556666",
+    "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+    "kind": "dns",
+    "captured_at": "2026-11-05T12:00:03Z",
+    "ok": true,
+    "error_type": null,
+    "error_message": null,
+    "hash": "f0170eebbec8314b46d0a80eff7de5c3189c5eb296d494462c88e4fd2f59e31f",
+    "data": {
+      "domain": "example.com",
+      "records": {
+        "A": [
+          "93.184.215.14"
+        ],
+        "AAAA": [],
+        "CNAME": [],
+        "MX": [
+          "10 mail.example.com"
+        ],
+        "NS": [
+          "a.iana-servers.net",
+          "c.iana-servers.net"
+        ],
+        "TXT": [
+          "v=spf1 -all"
+        ]
+      }
+    },
+    "changed": true,
+    "changes": [
+      "NS: a.iana-servers.net, b.iana-servers.net → a.iana-servers.net, c.iana-servers.net"
+    ]
+  }
+]

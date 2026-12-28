@@ -1,0 +1,6 @@
+{
+  "id": "b3a1c2d4-1111-4222-8333-444455556666",
+  "target_id": "6efadee8-800f-416f-baa8-f39f63c527e9",
+  "next_check_at": "2026-11-05T12:01:03+00:00",
+  "alert": { "type": "down", "downtime_seconds": null }
+}
